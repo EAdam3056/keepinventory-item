@@ -248,27 +248,33 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onAmuletInventoryClick(InventoryClickEvent event) {
-        if (!getConfig().getBoolean("limit-one-per-player", true)) return;
-        if (!(event.getWhoClicked() instanceof Player player)) return;
-        if (countAmulets(player.getInventory()) >= getAmuletLimit()) return;
+        int limit = getAmuletLimit();
+        if (limit <= 0 || !(event.getWhoClicked() instanceof Player player)) return;
 
         ItemStack current = event.getCurrentItem();
         ItemStack cursor = event.getCursor();
+        int count = countAmulets(player.getInventory());
 
         if (event.isShiftClick() && event.getClickedInventory() != player.getInventory() && isAmulet(current)) {
-            event.setCancelled(true);
+            if (count + current.getAmount() > limit) event.setCancelled(true);
             return;
         }
 
-        if (event.getClickedInventory() == player.getInventory() && isAmulet(cursor) && !isAmulet(current)) {
-            event.setCancelled(true);
-            return;
+        if (event.getClickedInventory() == player.getInventory() && isAmulet(cursor)) {
+            int existingInSlot = isAmulet(current) ? current.getAmount() : 0;
+            if (count - existingInSlot + cursor.getAmount() > limit) {
+                event.setCancelled(true);
+                return;
+            }
         }
 
         int hotbarButton = event.getHotbarButton();
-        if (event.getClickedInventory() == player.getInventory() && hotbarButton >= 0
-                && isAmulet(player.getInventory().getItem(hotbarButton)) && !isAmulet(current)) {
-            event.setCancelled(true);
+        if (event.getClickedInventory() == player.getInventory() && hotbarButton >= 0) {
+            ItemStack hotbarItem = player.getInventory().getItem(hotbarButton);
+            if (isAmulet(hotbarItem) && !isAmulet(current)
+                    && count + hotbarItem.getAmount() > limit) {
+                event.setCancelled(true);
+            }
         }
     }
 
