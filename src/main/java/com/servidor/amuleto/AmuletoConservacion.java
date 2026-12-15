@@ -24,7 +24,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -38,6 +41,7 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
+        saveDefaultConfig();
         amuletKey = new NamespacedKey(this, "amuleto_conservacion");
         getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("Amuleto de Conservacion activado. Integracion con GraveDiggerX habilitada.");
@@ -64,6 +68,11 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
         Player target = Bukkit.getPlayerExact(args[1]);
         if (target == null) {
             sender.sendMessage("Ese jugador no esta conectado.");
+            return true;
+        }
+
+        if (getConfig().getBoolean("limit-one-per-player", true) && countAmulets(target.getInventory()) > 0) {
+            sender.sendMessage(target.getName() + " ya tiene un Amuleto de Conservacion en su inventario.");
             return true;
         }
 
@@ -222,6 +231,65 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
         Byte marker = item.getItemMeta().getPersistentDataContainer()
             .get(amuletKey, PersistentDataType.BYTE);
         return marker != null && marker == (byte) 1;
+    }
+
+    private int countAmulets(PlayerInventory inventory) {
+        int count = 0;
+        for (ItemStack item : inventory.getStorageContents()) {
+            if (isAmulet(item)) count += item.getAmount();
+        }
+        for (ItemStack item : inventory.getArmorContents()) {
+            if (isAmulet(item)) count += item.getAmount();
+        }
+        if (isAmulet(inventory.getItemInOffHand())) count += inventory.getItemInOffHand().getAmount();
+        return count;
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onAmuletPickup(EntityPickupItemEvent event) {
+        if (!getConfig().getBoolean("limit-one-per-player", true)) return;
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (isAmulet(event.getItem().getItemStack()) && countAmulets(player.getInventory()) > 0) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onAmuletInventoryClick(InventoryClickEvent event) {
+        if (!getConfig().getBoolean("limit-one-per-player", true)) return;
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (countAmulets(player.getInventory()) == 0) return;
+
+        ItemStack current = event.getCurrentItem();
+        ItemStack cursor = event.getCursor();
+
+        if (event.isShiftClick() && event.getClickedInventory() != player.getInventory() && isAmulet(current)) {
+            event.setCancelled(true);
+            return;
+        }
+
+        if (event.getClickedInventory() == player.getInventory() && isAmulet(cursor) && !isAmulet(current)) {
+            event.setCancelled(true);
+            return;
+        }
+
+        int hotbarButton = event.getHotbarButton();
+        if (event.getClickedInventory() == player.getInventory() && hotbarButton >= 0
+                && isAmulet(player.getInventory().getItem(hotbarButton)) && !isAmulet(current)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onAmuletInventoryDrag(InventoryDragEvent event) {
+        if (!getConfig().getBoolean("limit-one-per-player", true)) return;
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (countAmulets(player.getInventory()) == 0 || !isAmulet(event.getOldCursor())) return;
+
+        int topSize = event.getView().getTopInventory().getSize();
+        if (event.getRawSlots().stream().anyMatch(slot -> slot >= topSize)) {
+            event.setCancelled(true);
+        }
     }
 
     /*
