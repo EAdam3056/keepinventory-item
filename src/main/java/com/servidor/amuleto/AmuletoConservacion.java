@@ -1,5 +1,9 @@
 package com.servidor.amuleto;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -10,19 +14,27 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class AmuletoConservacion extends JavaPlugin implements Listener {
     private NamespacedKey amuletKey;
+    private final Map<UUID, DeathSnapshot> pendingRestores = new HashMap<>();
 
     @Override
     public void onEnable() {
         amuletKey = new NamespacedKey(this, "amuleto_conservacion");
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("Amuleto de Conservacion activado.");
+        getLogger().info("Amuleto de Conservacion activado. Integracion con GraveDiggerX habilitada.");
+    }
+
+    @Override
+    public void onDisable() {
+        pendingRestores.clear();
     }
 
     @Override
@@ -51,7 +63,8 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
     }
 
     private ItemStack createAmulet() {
-        ItemStack item = new ItemStack(Material.TOTEM_OF_UNDYING);
+        // No es un totem: es un objeto normal identificado por PersistentDataContainer.
+        ItemStack item = new ItemStack(Material.HEART_OF_THE_SEA);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName("Amuleto de Conservacion");
         meta.getPersistentDataContainer().set(amuletKey, PersistentDataType.BYTE, (byte) 1);
@@ -59,8 +72,8 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
         return item;
     }
 
-    private boolean hasAmulet(org.bukkit.inventory.PlayerInventory inventory) {
-        // Solo inventario normal y hotbar; excluye armadura y mano secundaria.
+    private boolean hasAmulet(PlayerInventory inventory) {
+        // Solo los 36 espacios normales (hotbar + inventario); excluye armadura y mano secundaria.
         for (ItemStack item : inventory.getStorageContents()) {
             if (isAmulet(item)) return true;
         }
@@ -69,19 +82,108 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
 
     private boolean isAmulet(ItemStack item) {
         if (item == null || item.getType().isAir() || !item.hasItemMeta()) return false;
-        ItemMeta meta = item.getItemMeta();
-        Byte marker = meta.getPersistentDataContainer().get(amuletKey, PersistentDataType.BYTE);
+        Byte marker = item.getItemMeta().getPersistentDataContainer()
+            .get(amuletKey, PersistentDataType.BYTE);
         return marker != null && marker == (byte) 1;
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    /*
+     * GraveDiggerX toma una copia del inventario en PlayerDeathEvent con prioridad HIGHEST.
+     * A LOWEST guardamos el inventario y lo vaciamos temporalmente: así GraveDiggerX
+     * encuentra inventario y XP vacíos y no crea una tumba. Se restaura al reaparecer.
+     */
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onPlayerDeath(PlayerDeathEvent event) {
-        if (!hasAmulet(event.getEntity().getInventory())) return;
+        Player player = event.getEntity();
+        if (!hasAmulet(player.getInventory())) return;
 
-        // Es una configuracion por evento/jugador: no modifica keepInventory global.
+        UUID id = player.getUniqueId();
+        DeathSnapshot snapshot = new DeathSnapshot(
+            cloneItems(player.getInventory().getStorageContents()),
+            cloneItems(player.getInventory().getArmorContents()),
+            cloneItem(player.getInventory().getItemInOffHand()),
+            player.getLevel(),
+            player.getExp(),
+            player.getTotalExperience()
+        );
+
+        pendingRestores.put(id, snapshot);
+
+        // Evita drops y evita que el procesamiento normal borre/reordene el inventario.
         event.setKeepInventory(true);
         event.getDrops().clear();
         event.setKeepLevel(true);
         event.setDroppedExp(0);
+        event.setNewExp(0);
+        event.setNewLevel(0);
+        event.setNewTotalExp(0);
+
+        // GraveDiggerX calcula sus datos leyendo directamente al jugador en prioridad HIGHEST.
+        player.getInventory().clear();
+        player.getInventory().setArmorContents(new ItemStack[4]);
+        player.getInventory().setItemInOffHand(null);
+        player.setTotalExperience(0);
+        player.setLevel(0);
+        player.setExp(0.0f);
+
+        getLogger().info("Amuleto activado para " + player.getName() + "; GraveDiggerX no recibira objetos para la tumba.");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerRespawn(PlayerRespawnEvent event) {
+        Player player = event.getPlayer();
+        DeathSnapshot snapshot = pendingRestores.remove(player.getUniqueId());
+        if (snapshot == null) return;
+
+        // Restaurar al tick siguiente para que otros listeners de respawn terminen primero.
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (!player.isOnline()) {
+                pendingRestores.put(player.getUniqueId(), snapshot);
+                return;
+            }
+
+            PlayerInventory inventory = player.getInventory();
+            inventory.setStorageContents(cloneItems(snapshot.storage));
+            inventory.setArmorContents(cloneItems(snapshot.armor));
+            inventory.setItemInOffHand(cloneItem(snapshot.offhand));
+
+            player.setTotalExperience(snapshot.totalExperience);
+            player.setLevel(snapshot.level);
+            player.setExp(snapshot.expProgress);
+            player.updateInventory();
+
+            player.sendMessage("§aEl Amuleto de Conservacion ha protegido tu inventario y experiencia.");
+        });
+    }
+
+    private ItemStack[] cloneItems(ItemStack[] items) {
+        ItemStack[] copy = new ItemStack[items.length];
+        for (int i = 0; i < items.length; i++) {
+            copy[i] = cloneItem(items[i]);
+        }
+        return copy;
+    }
+
+    private ItemStack cloneItem(ItemStack item) {
+        return item == null ? null : item.clone();
+    }
+
+    private static final class DeathSnapshot {
+        private final ItemStack[] storage;
+        private final ItemStack[] armor;
+        private final ItemStack offhand;
+        private final int level;
+        private final float expProgress;
+        private final int totalExperience;
+
+        private DeathSnapshot(ItemStack[] storage, ItemStack[] armor, ItemStack offhand,
+                              int level, float expProgress, int totalExperience) {
+            this.storage = storage;
+            this.armor = armor;
+            this.offhand = offhand;
+            this.level = level;
+            this.expProgress = expProgress;
+            this.totalExperience = totalExperience;
+        }
     }
 }
