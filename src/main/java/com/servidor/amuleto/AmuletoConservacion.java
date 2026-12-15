@@ -30,6 +30,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -39,6 +40,9 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class AmuletoConservacion extends JavaPlugin implements Listener {
     private NamespacedKey amuletKey;
     private final Map<UUID, DeathSnapshot> pendingRestores = new HashMap<>();
+    private volatile String updateAvailableVersion;
+    private volatile String updateDownloadUrl;
+    private volatile boolean updateDownloading;
 
     @Override
     public void onEnable() {
@@ -46,7 +50,7 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
         amuletKey = new NamespacedKey(this, "amuleto_conservacion");
         getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("Amuleto de Conservacion activado. Integracion con GraveDiggerX habilitada.");
-        Bukkit.getScheduler().runTaskLaterAsynchronously(this, this::checkForUpdates, 40L);
+        Bukkit.getScheduler().runTaskLaterAsynchronously(this, () -> checkForUpdates(false, null), 40L);
     }
 
     @Override
@@ -61,8 +65,17 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
             sender.sendMessage("No tienes permiso para usar este comando.");
             return true;
         }
+        if (args.length == 1 && args[0].equalsIgnoreCase("update")) {
+            if (updateDownloading) {
+                sender.sendMessage(ChatColor.YELLOW + "La actualización ya se está descargando.");
+                return true;
+            }
+            sender.sendMessage(ChatColor.YELLOW + "Buscando actualizaciones...");
+            Bukkit.getScheduler().runTaskAsynchronously(this, () -> checkForUpdates(true, sender));
+            return true;
+        }
         if (args.length != 2 || !args[0].equalsIgnoreCase("give")) {
-            sender.sendMessage("Uso: /amuleto give <jugador>");
+            sender.sendMessage("Uso: /amuleto give <jugador> o /amuleto update");
             return true;
         }
 
@@ -72,8 +85,9 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
             return true;
         }
 
-        if (getConfig().getBoolean("limit-one-per-player", true) && countAmulets(target.getInventory()) > 0) {
-            sender.sendMessage(target.getName() + " ya tiene un Amuleto de Conservacion en su inventario.");
+        int limit = getAmuletLimit();
+        if (limit > 0 && countAmulets(target.getInventory()) >= limit) {
+            sender.sendMessage(target.getName() + " ya alcanzó el límite de " + limit + " amuleto(s).");
             return true;
         }
 
@@ -89,7 +103,7 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
     private static final String RELEASE_ASSET_NAME = "amuleto-conservacion.jar";
     private static final long MAX_DOWNLOAD_BYTES = 25L * 1024L * 1024L;
 
-    private void checkForUpdates() {
+    private void checkForUpdates(boolean downloadIfFound, CommandSender requester) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(RELEASES_API).openConnection();
@@ -99,7 +113,9 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
             connection.setRequestProperty("Accept", "application/vnd.github+json");
             connection.setRequestProperty("User-Agent", "AmuletoConservacion-Updater");
             if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                getLogger().warning("No se pudo consultar GitHub (HTTP " + connection.getResponseCode() + ").");
+                String error = "No se pudo consultar GitHub (HTTP " + connection.getResponseCode() + ").";
+                getLogger().warning(error);
+                sendToRequester(requester, ChatColor.RED + error);
                 return;
             }
 
@@ -111,101 +127,76 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
             String latestTag = jsonValue(json, "tag_name");
             String downloadUrl = findAssetUrl(json, RELEASE_ASSET_NAME);
             if (latestTag == null || downloadUrl == null) {
-                getLogger().info("No hay una versión publicada del amuleto para descargar todavía.");
+                sendToRequester(requester, ChatColor.RED + "La última Release no tiene el archivo " + RELEASE_ASSET_NAME + ".");
                 return;
             }
 
             String latestVersion = latestTag.startsWith("v") ? latestTag.substring(1) : latestTag;
             String currentVersion = getDescription().getVersion();
             if (!isNewerVersion(latestVersion, currentVersion)) {
-                getLogger().info("El plugin está actualizado (versión " + currentVersion + ").");
+                if (requester != null) sendToRequester(requester, ChatColor.GREEN + "El plugin ya está actualizado (v" + currentVersion + ").");
                 return;
             }
-            downloadUpdate(downloadUrl, latestVersion);
+
+            updateAvailableVersion = latestVersion;
+            updateDownloadUrl = downloadUrl;
+            Bukkit.getScheduler().runTask(this, () -> {
+                String notice = ChatColor.GOLD + "[Amuleto] Hay una actualización disponible: v" + latestVersion
+                    + ". Usa /amuleto update para descargarla.";
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    if (player.hasPermission("amuleto.admin")) player.sendMessage(notice);
+                }
+                if (requester != null && !downloadIfFound) sendToRequester(requester, notice);
+            });
+
+            if (downloadIfFound) {
+                if (updateDownloading) {
+                    sendToRequester(requester, ChatColor.YELLOW + "La actualización ya se está descargando.");
+                    return;
+                }
+                updateDownloading = true;
+                try {
+                    downloadUpdate(downloadUrl, latestVersion);
+                    Bukkit.getScheduler().runTask(this, () -> {
+                        String message = ChatColor.GREEN + "Actualización v" + latestVersion
+                            + " descargada. Reinicia el servidor para instalarla.";
+                        sendToRequester(requester, message);
+                        for (Player player : Bukkit.getOnlinePlayers()) {
+                            if (player.hasPermission("amuleto.admin") && player != requester) player.sendMessage(message);
+                        }
+                    });
+                } catch (Exception ex) {
+                    getLogger().warning("No se pudo descargar la actualización: " + ex.getMessage());
+                    sendToRequester(requester, ChatColor.RED + "No se pudo descargar la actualización: " + ex.getMessage());
+                } finally {
+                    updateDownloading = false;
+                }
+            } else {
+                getLogger().info("Actualización disponible: v" + latestVersion + ". Usa /amuleto update para descargarla.");
+            }
         } catch (Exception ex) {
             getLogger().warning("No se pudo comprobar si hay actualizaciones: " + ex.getMessage());
+            sendToRequester(requester, ChatColor.RED + "No se pudo comprobar si hay actualizaciones.");
         } finally {
             if (connection != null) connection.disconnect();
         }
     }
 
-    private String jsonValue(String json, String key) {
-        Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
-        return matcher.find() ? matcher.group(1) : null;
+    private void sendToRequester(CommandSender requester, String message) {
+        if (requester == null) return;
+        Bukkit.getScheduler().runTask(this, () -> requester.sendMessage(message));
     }
 
-    private String findAssetUrl(String json, String wantedName) {
-        Matcher assetsMatcher = Pattern.compile("\"assets\"\\s*:\\s*\\[(.*?)\\]", Pattern.DOTALL).matcher(json);
-        if (!assetsMatcher.find()) return null;
-        Matcher objectMatcher = Pattern.compile("\\{(.*?)\\}", Pattern.DOTALL).matcher(assetsMatcher.group(1));
-        while (objectMatcher.find()) {
-            String object = objectMatcher.group(1);
-            String name = jsonValue(object, "name");
-            String url = jsonValue(object, "browser_download_url");
-            if (wantedName.equals(name) && url != null && url.startsWith("https://github.com/")) return url;
-        }
-        return null;
+    private int getAmuletLimit() {
+        return Math.max(0, getConfig().getInt("max-amulets-per-player", 1));
     }
 
-    private boolean isNewerVersion(String latest, String current) {
-        try {
-            String[] a = latest.split("[.-]");
-            String[] b = current.replaceFirst("^[vV]", "").split("[.-]");
-            for (int i = 0; i < Math.max(a.length, b.length); i++) {
-                int av = i < a.length ? Integer.parseInt(a[i].replaceAll("[^0-9].*$", "")) : 0;
-                int bv = i < b.length ? Integer.parseInt(b[i].replaceAll("[^0-9].*$", "")) : 0;
-                if (av != bv) return av > bv;
-            }
-        } catch (NumberFormatException ignored) {
-            getLogger().warning("No se pudo comparar la versión publicada con la instalada.");
-        }
-        return false;
-    }
-
-    private void downloadUpdate(String downloadUrl, String version) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(downloadUrl).openConnection();
-        connection.setConnectTimeout(10000);
-        connection.setReadTimeout(30000);
-        connection.setRequestProperty("User-Agent", "AmuletoConservacion-Updater");
-        try {
-            int status = connection.getResponseCode();
-            if (status != HttpURLConnection.HTTP_OK) throw new IllegalStateException("GitHub respondió HTTP " + status + ".");
-            if (connection.getContentLengthLong() > MAX_DOWNLOAD_BYTES) {
-                throw new IllegalStateException("El archivo supera el límite permitido.");
-            }
-
-            File updateFolder = new File(getDataFolder().getParentFile(), "update");
-            if (!updateFolder.exists() && !updateFolder.mkdirs()) {
-                throw new IllegalStateException("No se pudo crear plugins/update.");
-            }
-
-            // Se conserva el nombre del JAR instalado para que Paper lo reemplace al reiniciar.
-            File destination = new File(updateFolder, getFile().getName());
-            File temporary = new File(updateFolder, getFile().getName() + ".download");
-            try (InputStream in = connection.getInputStream();
-                 OutputStream out = Files.newOutputStream(temporary.toPath())) {
-                byte[] buffer = new byte[8192];
-                long total = 0;
-                int read;
-                while ((read = in.read(buffer)) != -1) {
-                    total += read;
-                    if (total > MAX_DOWNLOAD_BYTES) throw new IllegalStateException("La descarga supera el límite permitido.");
-                    out.write(buffer, 0, read);
-                }
-            }
-
-            try (JarFile jar = new JarFile(temporary)) {
-                if (jar.getEntry("plugin.yml") == null) throw new IllegalStateException("El archivo no contiene plugin.yml.");
-            } catch (Exception invalidJar) {
-                Files.deleteIfExists(temporary.toPath());
-                throw invalidJar;
-            }
-
-            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            getLogger().info("Actualización " + version + " descargada en plugins/update.");
-            getLogger().info("Reinicia el servidor para instalarla.");
-        } finally {
-            connection.disconnect();
+    @EventHandler
+    public void onAdminJoin(PlayerJoinEvent event) {
+        String version = updateAvailableVersion;
+        if (version != null && event.getPlayer().hasPermission("amuleto.admin")) {
+            event.getPlayer().sendMessage(ChatColor.GOLD + "[Amuleto] Hay una actualización disponible: v" + version
+                + ". Usa /amuleto update para descargarla.");
         }
     }
 
@@ -248,9 +239,9 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onAmuletPickup(EntityPickupItemEvent event) {
-        if (!getConfig().getBoolean("limit-one-per-player", true)) return;
+        if (getAmuletLimit() <= 0) return;
         if (!(event.getEntity() instanceof Player player)) return;
-        if (isAmulet(event.getItem().getItemStack()) && countAmulets(player.getInventory()) > 0) {
+        if (isAmulet(event.getItem().getItemStack()) && countAmulets(player.getInventory()) + event.getItem().getItemStack().getAmount() > getAmuletLimit()) {
             event.setCancelled(true);
         }
     }
@@ -259,7 +250,7 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
     public void onAmuletInventoryClick(InventoryClickEvent event) {
         if (!getConfig().getBoolean("limit-one-per-player", true)) return;
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        if (countAmulets(player.getInventory()) == 0) return;
+        if (countAmulets(player.getInventory()) >= getAmuletLimit()) return;
 
         ItemStack current = event.getCurrentItem();
         ItemStack cursor = event.getCursor();
@@ -285,7 +276,7 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
     public void onAmuletInventoryDrag(InventoryDragEvent event) {
         if (!getConfig().getBoolean("limit-one-per-player", true)) return;
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        if (countAmulets(player.getInventory()) == 0 || !isAmulet(event.getOldCursor())) return;
+        if (!isAmulet(event.getOldCursor()) || countAmulets(player.getInventory()) + event.getOldCursor().getAmount() > getAmuletLimit()) return;
 
         int topSize = event.getView().getTopInventory().getSize();
         if (event.getRawSlots().stream().anyMatch(slot -> slot >= topSize)) {
