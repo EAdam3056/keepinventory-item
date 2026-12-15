@@ -280,9 +280,10 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onAmuletInventoryDrag(InventoryDragEvent event) {
-        if (!getConfig().getBoolean("limit-one-per-player", true)) return;
-        if (!(event.getWhoClicked() instanceof Player player)) return;
-        if (!isAmulet(event.getOldCursor()) || countAmulets(player.getInventory()) + event.getOldCursor().getAmount() > getAmuletLimit()) return;
+        int limit = getAmuletLimit();
+        if (limit <= 0 || !(event.getWhoClicked() instanceof Player player)) return;
+        if (!isAmulet(event.getOldCursor())
+                || countAmulets(player.getInventory()) + event.getOldCursor().getAmount() <= limit) return;
 
         int topSize = event.getView().getTopInventory().getSize();
         if (event.getRawSlots().stream().anyMatch(slot -> slot >= topSize)) {
