@@ -33,9 +33,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp target/amuleto-conservacion-1.0.0.jar amuleto-conservacion.jar
+          cp target/amuleto-conservacion-1.0.3.jar amuleto-conservacion.jar
           if [ "${GITHUB_REF_TYPE}" = "branch" ]; then
-            gh release upload "1.0.2" amuleto-conservacion.jar --clobber
+            gh release upload "1.0.3" amuleto-conservacion.jar --clobber
           else
             gh release upload "${GITHUB_REF_NAME}" amuleto-conservacion.jar --clobber
           fi
