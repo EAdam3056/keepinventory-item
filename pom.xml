@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.servidor</groupId>
   <artifactId>amuleto-conservacion</artifactId>
-  <version>1.0.3</version>
+  <version>1.0.4</version>
   <name>AmuletoConservacion</name>
   <properties>
     <maven.compiler.release>25</maven.compiler.release>
