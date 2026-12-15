@@ -1,0 +1,28 @@
+
+name: Compilar Amuleto de Conservacion
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+      - name: Instalar Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Compilar plugin
+        run: mvn -B clean package
+      - name: Guardar JAR compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: AmuletoConservacion
+          path: target/amuleto-conservacion-1.0.0.jar
+          if-no-files-found: error
