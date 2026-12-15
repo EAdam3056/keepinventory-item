@@ -47,6 +47,14 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        // Migra la antigua opción booleana al nuevo límite numérico sin perder la preferencia.
+        if (!getConfig().contains("max-amulets-per-player")) {
+            int previousLimit = getConfig().contains("limit-one-per-player")
+                ? (getConfig().getBoolean("limit-one-per-player") ? 1 : 0) : 1;
+            getConfig().set("max-amulets-per-player", previousLimit);
+            getConfig().set("limit-one-per-player", null);
+            saveConfig();
+        }
         amuletKey = new NamespacedKey(this, "amuleto_conservacion");
         getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("Amuleto de Conservacion activado. Integracion con GraveDiggerX habilitada.");
