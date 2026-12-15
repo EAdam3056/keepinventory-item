@@ -6,8 +6,8 @@ on:
       - main
     paths:
       - '.github/workflows/release.yml'
-    tags:
-      - 'v*'
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -35,9 +35,7 @@ jobs:
         run: |
           cp target/amuleto-conservacion-1.0.0.jar amuleto-conservacion.jar
           if [ "${GITHUB_REF_TYPE}" = "branch" ]; then
-            gh release upload "1.0.1" amuleto-conservacion.jar --clobber
+            gh release upload "1.0.2" amuleto-conservacion.jar --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" amuleto-conservacion.jar \
-              --title "Amuleto de Conservacion ${GITHUB_REF_NAME}" \
-              --generate-notes
+            gh release upload "${GITHUB_REF_NAME}" amuleto-conservacion.jar --clobber
           fi
