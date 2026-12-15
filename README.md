@@ -11,6 +11,7 @@ Plugin para **Paper 26.3**. Agrega un amuleto que protege el inventario y la exp
 - El jugador reaparece normalmente y recupera lo que llevaba.
 - No cambia la regla global `keepInventory`.
 - No funciona si el amuleto está en una mochila, en el cofre de Ender o en otro contenedor.
+- Por defecto, cada jugador solo puede tener un amuleto en su inventario. Esta regla se puede desactivar en `plugins/AmuletoConservacion/config.yml`.
 
 ## Descargar e instalar
 
