@@ -11,7 +11,7 @@ Plugin para **Paper 26.3**. Agrega un amuleto que protege el inventario y la exp
 - El jugador reaparece normalmente y recupera lo que llevaba.
 - No cambia la regla global `keepInventory`.
 - No funciona si el amuleto está en una mochila, en el cofre de Ender o en otro contenedor.
-- Por defecto, cada jugador solo puede tener un amuleto en su inventario. Esta regla se puede desactivar en `plugins/AmuletoConservacion/config.yml`.
+- La cantidad máxima de amuletos por jugador se configura en `plugins/AmuletoConservacion/config.yml` con `max-amulets-per-player` (1, 2, 3, etc.). El valor `0` permite una cantidad ilimitada.
 - El mensaje que aparece cuando se activa el amuleto también se puede editar en `messages.activation`, usando códigos de color con `&`.
 
 ## Descargar e instalar
@@ -22,15 +22,12 @@ Plugin para **Paper 26.3**. Agrega un amuleto que protege el inventario y la exp
 
 No hace falta instalar nada en el cliente.
 
-## Comando
+## Comandos
 
-Entregar un amuleto:
+- `/amuleto give <jugador>`: entrega un amuleto.
+- `/amuleto update`: comprueba GitHub y descarga la última versión disponible en segundo plano. Paper la instala al reiniciar.
 
-```
-/amuleto give <jugador>
-```
-
-Requiere el permiso `amuleto.admin` (por defecto, operadores).
+Requieren el permiso `amuleto.admin` (por defecto, operadores).
 
 ## Compatibilidad
 
@@ -52,7 +49,7 @@ El JAR se genera en `target/`.
 
 ## Actualizaciones
 
-El plugin consulta las publicaciones de GitHub al iniciar. Si encuentra una versión más nueva con el archivo `amuleto-conservacion.jar`, la descarga en `plugins/update`. Paper la instala al reiniciar el servidor.
+Al iniciar, el plugin consulta las publicaciones de GitHub. Si encuentra una versión más nueva con el archivo `amuleto-conservacion.jar`, avisa a los administradores conectados. Ejecutá `/amuleto update` para descargarla sin apagar el servidor. El archivo queda en `plugins/update` y Paper la instala al reiniciar. No se intenta recargar el plugin en caliente.
 
 ---
 
