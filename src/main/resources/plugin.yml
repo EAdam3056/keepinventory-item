@@ -1,0 +1,15 @@
+name: AmuletoConservacion
+version: 1.0.0
+main: com.servidor.amuleto.AmuletoConservacion
+api-version: '26.3'
+author: ChatGPT
+description: Conserva inventario y experiencia al morir si el jugador lleva el amuleto.
+commands:
+  amuleto:
+    description: Entrega el Amuleto de Conservacion.
+    usage: /amuleto give <jugador>
+    permission: amuleto.admin
+permissions:
+  amuleto.admin:
+    description: Permite entregar el amuleto.
+    default: op
