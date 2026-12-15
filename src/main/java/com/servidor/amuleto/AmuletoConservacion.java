@@ -15,6 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.NamespacedKey;
@@ -370,7 +371,9 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
             player.setTotalExperience(snapshot.totalExperience);
             player.updateInventory();
 
-            player.sendMessage("§aEl Amuleto de Conservacion ha protegido tu inventario y experiencia.");
+            String activationMessage = getConfig().getString("messages.activation",
+                "&aEl Amuleto de Conservacion ha protegido tu inventario y experiencia.");
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', activationMessage));
         });
     }
 
