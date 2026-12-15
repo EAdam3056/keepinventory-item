@@ -208,6 +208,86 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
         }
     }
 
+    private String jsonValue(String json, String key) {
+        Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private String findAssetUrl(String json, String wantedName) {
+        Matcher assetsMatcher = Pattern.compile("\"assets\"\\s*:\\s*\\[(.*?)\\]", Pattern.DOTALL).matcher(json);
+        if (!assetsMatcher.find()) return null;
+        Matcher objectMatcher = Pattern.compile("\\{(.*?)\\}", Pattern.DOTALL).matcher(assetsMatcher.group(1));
+        while (objectMatcher.find()) {
+            String object = objectMatcher.group(1);
+            String name = jsonValue(object, "name");
+            String url = jsonValue(object, "browser_download_url");
+            if (wantedName.equals(name) && url != null && url.startsWith("https://github.com/")) return url;
+        }
+        return null;
+    }
+
+    private boolean isNewerVersion(String latest, String current) {
+        try {
+            String[] a = latest.split("[.-]");
+            String[] b = current.replaceFirst("^[vV]", "").split("[.-]");
+            for (int i = 0; i < Math.max(a.length, b.length); i++) {
+                int av = i < a.length ? Integer.parseInt(a[i].replaceAll("[^0-9].*$", "")) : 0;
+                int bv = i < b.length ? Integer.parseInt(b[i].replaceAll("[^0-9].*$", "")) : 0;
+                if (av != bv) return av > bv;
+            }
+        } catch (NumberFormatException ignored) {
+            getLogger().warning("No se pudo comparar la versión publicada con la instalada.");
+        }
+        return false;
+    }
+
+    private void downloadUpdate(String downloadUrl, String version) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(downloadUrl).openConnection();
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(30000);
+        connection.setRequestProperty("User-Agent", "AmuletoConservacion-Updater");
+        try {
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) throw new IllegalStateException("GitHub respondió HTTP " + status + ".");
+            if (connection.getContentLengthLong() > MAX_DOWNLOAD_BYTES) {
+                throw new IllegalStateException("El archivo supera el límite permitido.");
+            }
+
+            File updateFolder = new File(getDataFolder().getParentFile(), "update");
+            if (!updateFolder.exists() && !updateFolder.mkdirs()) {
+                throw new IllegalStateException("No se pudo crear plugins/update.");
+            }
+
+            // Se conserva el nombre del JAR instalado para que Paper lo reemplace al reiniciar.
+            File destination = new File(updateFolder, getFile().getName());
+            File temporary = new File(updateFolder, getFile().getName() + ".download");
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = Files.newOutputStream(temporary.toPath())) {
+                byte[] buffer = new byte[8192];
+                long total = 0;
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    total += read;
+                    if (total > MAX_DOWNLOAD_BYTES) throw new IllegalStateException("La descarga supera el límite permitido.");
+                    out.write(buffer, 0, read);
+                }
+            }
+
+            try (JarFile jar = new JarFile(temporary)) {
+                if (jar.getEntry("plugin.yml") == null) throw new IllegalStateException("El archivo no contiene plugin.yml.");
+            } catch (Exception invalidJar) {
+                Files.deleteIfExists(temporary.toPath());
+                throw invalidJar;
+            }
+
+            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            getLogger().info("Actualización " + version + " descargada en plugins/update.");
+            getLogger().info("Reinicia el servidor para instalarla.");
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     private ItemStack createAmulet() {
         // No es un totem: es un objeto normal identificado por PersistentDataContainer.
         ItemStack item = new ItemStack(Material.HEART_OF_THE_SEA);
