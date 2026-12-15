@@ -2,6 +2,10 @@ name: Publicar version del Amuleto
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/release.yml'
     tags:
       - 'v*'
 
@@ -25,11 +29,15 @@ jobs:
       - name: Compilar plugin
         run: mvn -B clean package
 
-      - name: Publicar release con el JAR
+      - name: Publicar JAR
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp target/amuleto-conservacion-1.0.0.jar amuleto-conservacion.jar
-          gh release create "${GITHUB_REF_NAME}" amuleto-conservacion.jar \
-            --title "Amuleto de Conservacion ${GITHUB_REF_NAME}" \
-            --generate-notes
+          if [ "${GITHUB_REF_TYPE}" = "branch" ]; then
+            gh release upload "1.0.1" amuleto-conservacion.jar --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" amuleto-conservacion.jar \
+              --title "Amuleto de Conservacion ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
