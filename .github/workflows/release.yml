@@ -1,11 +1,6 @@
 name: Publicar version del Amuleto
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - '.github/workflows/release.yml'
   release:
     types: [published]
 
@@ -34,8 +29,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp target/amuleto-conservacion-1.0.3.jar amuleto-conservacion.jar
-          if [ "${GITHUB_REF_TYPE}" = "branch" ]; then
-            gh release upload "1.0.3" amuleto-conservacion.jar --clobber
-          else
-            gh release upload "${GITHUB_REF_NAME}" amuleto-conservacion.jar --clobber
-          fi
+          gh release upload "${GITHUB_REF_NAME}" amuleto-conservacion.jar --clobber
