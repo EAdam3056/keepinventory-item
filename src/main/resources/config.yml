@@ -1,0 +1,3 @@
+# Limita a un solo Amuleto de Conservacion por jugador.
+# Si se desactiva, los jugadores podran llevar varios al mismo tiempo.
+limit-one-per-player: true
