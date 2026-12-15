@@ -1,3 +1,8 @@
 # Limita a un solo Amuleto de Conservacion por jugador.
 # Si se desactiva, los jugadores podran llevar varios al mismo tiempo.
 limit-one-per-player: true
+
+# Mensaje que recibe el jugador cuando el amuleto se activa.
+# Usa & para los colores de Minecraft (por ejemplo, &a verde, &c rojo, &e amarillo).
+messages:
+  activation: "&aEl Amuleto de Conservacion ha protegido tu inventario y experiencia."
