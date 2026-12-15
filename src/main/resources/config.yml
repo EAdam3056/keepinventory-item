@@ -1,6 +1,6 @@
-# Limita a un solo Amuleto de Conservacion por jugador.
-# Si se desactiva, los jugadores podran llevar varios al mismo tiempo.
-limit-one-per-player: true
+# Cantidad máxima de amuletos que puede tener cada jugador.
+# 1 = uno; 5 = hasta cinco; 0 = sin límite.
+max-amulets-per-player: 1
 
 # Mensaje que recibe el jugador cuando el amuleto se activa.
 # Usa & para los colores de Minecraft (por ejemplo, &a verde, &c rojo, &e amarillo).
