@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -72,12 +73,12 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
         return item;
     }
 
-    private boolean hasAmulet(PlayerInventory inventory) {
-        // Solo los 36 espacios normales (hotbar + inventario); excluye armadura y mano secundaria.
-        for (ItemStack item : inventory.getStorageContents()) {
-            if (isAmulet(item)) return true;
+    private int findAmuletSlot(PlayerInventory inventory) {
+        // Solo los 36 espacios normales (hotbar + inventario).
+        for (int slot = 0; slot < inventory.getStorageContents().length; slot++) {
+            if (isAmulet(inventory.getItem(slot))) return slot;
         }
-        return false;
+        return -1;
     }
 
     private boolean isAmulet(ItemStack item) {
@@ -95,13 +96,25 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
-        if (!hasAmulet(player.getInventory())) return;
+        // El amuleto solo funciona en el End.
+        if (player.getWorld().getEnvironment() != World.Environment.THE_END) return;
+
+        PlayerInventory playerInventory = player.getInventory();
+        int amuletSlot = findAmuletSlot(playerInventory);
+        if (amuletSlot < 0) return;
+
+        // Se consume exactamente un amuleto al activarse.
+        ItemStack amulet = playerInventory.getItem(amuletSlot);
+        if (amulet != null) {
+            if (amulet.getAmount() <= 1) playerInventory.setItem(amuletSlot, null);
+            else amulet.setAmount(amulet.getAmount() - 1);
+        }
 
         UUID id = player.getUniqueId();
         DeathSnapshot snapshot = new DeathSnapshot(
-            cloneItems(player.getInventory().getStorageContents()),
-            cloneItems(player.getInventory().getArmorContents()),
-            cloneItem(player.getInventory().getItemInOffHand()),
+            cloneItems(playerInventory.getStorageContents()),
+            cloneItems(playerInventory.getArmorContents()),
+            cloneItem(playerInventory.getItemInOffHand()),
             player.getLevel(),
             player.getExp(),
             player.getTotalExperience()
@@ -147,9 +160,10 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
             inventory.setArmorContents(cloneItems(snapshot.armor));
             inventory.setItemInOffHand(cloneItem(snapshot.offhand));
 
-            player.setTotalExperience(snapshot.totalExperience);
+            // Restaurar primero nivel y barra; el total acumulado va al final.
             player.setLevel(snapshot.level);
             player.setExp(snapshot.expProgress);
+            player.setTotalExperience(snapshot.totalExperience);
             player.updateInventory();
 
             player.sendMessage("§aEl Amuleto de Conservacion ha protegido tu inventario y experiencia.");
