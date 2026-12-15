@@ -1,0 +1,35 @@
+name: Publicar version del Amuleto
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Instalar Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Compilar plugin
+        run: mvn -B clean package
+
+      - name: Publicar release con el JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp target/amuleto-conservacion-1.0.0.jar amuleto-conservacion.jar
+          gh release create "${GITHUB_REF_NAME}" amuleto-conservacion.jar \
+            --title "Amuleto de Conservacion ${GITHUB_REF_NAME}" \
+            --generate-notes
