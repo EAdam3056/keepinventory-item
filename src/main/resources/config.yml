@@ -1,8 +1,21 @@
+# Apariencia del amuleto entregado por /amuleto give y las recompensas por comando.
+# Los textos usan MiniMessage: gradientes, colores, negrita, cursiva, etc.
+item:
+  material: HEART_OF_THE_SEA
+  name: "<bold><gradient:#164B9C:#00CFEA:#63E5E8>Simon's</gradient> <gradient:#E8D9A8:#C6A96C>Perseverance Blessing</gradient></bold>"
+  item-model: "minecraft:amethyst_shard"
+  glow: true
+  lore:
+    - "<gradient:#8B5CF6:#63CFE0>Imbued with an unbreakable vow,"
+    - "<gradient:#8B5CF6:#63CFE0>bound to an unyielding soul."
+    - "<gradient:#594078:#685080>A sacred promise, unbroken"
+    - "<gradient:#594078:#685080>even in the face of oblivion."
+
 # Cantidad máxima de amuletos que puede tener cada jugador.
 # 1 = uno; 5 = hasta cinco; 0 = sin límite.
 max-amulets-per-player: 1
 
 # Mensaje que recibe el jugador cuando el amuleto se activa.
-# Usa & para los colores de Minecraft (por ejemplo, &a verde, &c rojo, &e amarillo).
+# Usa & para los colores de Minecraft.
 messages:
   activation: "&aEl Amuleto de Conservacion ha protegido tu inventario y experiencia."
