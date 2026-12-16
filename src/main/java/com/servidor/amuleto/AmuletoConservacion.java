@@ -8,11 +8,15 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.jar.JarFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -38,6 +42,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class AmuletoConservacion extends JavaPlugin implements Listener {
+    private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
     private NamespacedKey amuletKey;
     private final Map<UUID, DeathSnapshot> pendingRestores = new HashMap<>();
     private volatile String updateAvailableVersion;
@@ -47,6 +52,18 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        // Agrega las opciones visuales nuevas a configs existentes sin sobrescribir valores personalizados.
+        getConfig().addDefault("item.name", "<bold><gradient:#164B9C:#00CFEA:#63E5E8>Simon's</gradient> <gradient:#E8D9A8:#C6A96C>Perseverance Blessing</gradient></bold>");
+        getConfig().addDefault("item.item-model", "minecraft:amethyst_shard");
+        getConfig().addDefault("item.glow", true);
+        getConfig().addDefault("item.lore", List.of(
+            "<gradient:#8B5CF6:#63CFE0>Imbued with an unbreakable vow,",
+            "<gradient:#8B5CF6:#63CFE0>bound to an unyielding soul.",
+            "<gradient:#594078:#685080>A sacred promise, unbroken",
+            "<gradient:#594078:#685080>even in the face of oblivion."
+        ));
+        getConfig().options().copyDefaults(true);
+        saveConfig();
         // Migra la antigua opción booleana al nuevo límite numérico sin perder la preferencia.
         if (!getConfig().contains("max-amulets-per-player")) {
             int previousLimit = getConfig().contains("limit-one-per-player")
@@ -289,10 +306,39 @@ public final class AmuletoConservacion extends JavaPlugin implements Listener {
     }
 
     private ItemStack createAmulet() {
-        // No es un totem: es un objeto normal identificado por PersistentDataContainer.
-        ItemStack item = new ItemStack(Material.HEART_OF_THE_SEA);
+        // El aspecto es configurable; la identidad funcional siempre se conserva mediante PDC.
+        String materialName = getConfig().getString("item.material", "HEART_OF_THE_SEA");
+        Material material = Material.matchMaterial(materialName == null ? "HEART_OF_THE_SEA" : materialName);
+        if (material == null || !material.isItem()) {
+            getLogger().warning("Material inválido en item.material; se usará HEART_OF_THE_SEA.");
+            material = Material.HEART_OF_THE_SEA;
+        }
+
+        ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName("Amuleto de Conservacion");
+        if (meta == null) return item;
+
+        String displayName = getConfig().getString("item.name", "<bold><gradient:#164B9C:#00CFEA:#63E5E8>Simon's</gradient> <gradient:#E8D9A8:#C6A96C>Perseverance Blessing</gradient></bold>");
+        if (displayName != null && !displayName.isBlank()) {
+            meta.displayName(MINI_MESSAGE.deserialize(displayName));
+        }
+
+        List<String> configuredLore = getConfig().getStringList("item.lore");
+        if (!configuredLore.isEmpty()) {
+            meta.lore(configuredLore.stream().map(MINI_MESSAGE::deserialize).toList());
+        }
+
+        String model = getConfig().getString("item.item-model", "minecraft:amethyst_shard");
+        if (model != null && !model.isBlank()) {
+            NamespacedKey modelKey = NamespacedKey.fromString(model);
+            if (modelKey != null) {
+                meta.setItemModel(modelKey);
+            } else {
+                getLogger().warning("item.item-model inválido: " + model);
+            }
+        }
+
+        meta.setEnchantmentGlintOverride(getConfig().getBoolean("item.glow", true));
         meta.getPersistentDataContainer().set(amuletKey, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
         return item;
